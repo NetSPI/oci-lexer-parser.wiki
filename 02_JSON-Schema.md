@@ -99,6 +99,24 @@ Allow group CorpDom/Admins to read keys in tenancy
 }
 ```
 
+Quoted identity domain alongside a regex condition in the same statement (these could previously interfere with each other at the lexer level - a `PATTERN` starting later in the statement could be mis-triggered by the `/` separating a quoted `'domain'/'group'` subject, consuming everything up to the real regex condition; fixed by excluding unescaped single quotes from `PATTERN`):
+```
+Allow group 'identity-domain'/'group' to manage all-resources in tenancy where target.user.name = /somepattern/
+```
+```json
+"subject": {
+  "type": "group",
+  "values": [{"label": "group", "identity_domain": "identity-domain"}]
+},
+"conditions": {
+  "type": "group",
+  "mode": "all",
+  "items": [
+    {"type": "clause", "node": {"lhs": "target.user.name", "op": "eq", "rhs": {"type": "regex", "value": "/somepattern/", "pattern": "somepattern"}}}
+  ]
+}
+```
+
 ---
 
 ### `actions`
@@ -134,6 +152,20 @@ Allow service faas to {KEY_READ, KEY_WRITE} in tenancy
 "actions": {"type": "permissions", "values": ["key_read", "key_write"]}
 ```
 
+**ENDORSE permission-list shorthand** - live-validated against OCI: when ENDORSE uses a specific permission list, `TO` and the resource-type are both dropped entirely (permissions already imply their own resource, so restating it is redundant). This is a distinct grammar rule, not just an optional resource - `ENDORSE ... TO {PERM, ...} <resource> IN ...` (with `TO` and a resource) is still separately valid and unaffected:
+```
+Endorse group test_conditions_group {BUCKET_INSPECT} in any-tenancy
+```
+```json
+{
+  "kind": "endorse",
+  "subject": {"type": "group", "values": [{"label": "test_conditions_group"}]},
+  "target": {"type": "any-tenancy", "values": []},
+  "actions": {"type": "permissions", "values": ["bucket_inspect"]},
+  "resources": {"type": "unknown", "values": []}
+}
+```
+
 ---
 
 ### `resources`
@@ -163,6 +195,7 @@ Allow group Admins to read buckets in tenancy
 
 Notes:
 - `resources.type` may be `unknown` when syntax errors prevent a resource from being resolved.
+- For ENDORSE specifically, `unknown` can also be a **legitimate, error-free** result: `ENDORSE ... {PERM1, PERM2, ...} IN ...` (see the ENDORSE permission-list note under `actions` below) has no `TO`/resource-type at all, live-validated against OCI, so `resources` falls back to `{"type": "unknown", "values": []}` with `diagnostics.error_count == 0`. Check `diagnostics` rather than assuming `unknown` always means a parse error.
 
 ---
 
@@ -216,8 +249,8 @@ Notes:
 
 | Field | Type | Description |
 |---|---|---|
-| `type` | `string` | `tenancy` or `tenancy_id` |
-| `values` | `list[string]` | Tenancy alias or OCID values |
+| `type` | `string` | `tenancy`, `tenancy_id`, or `any-tenancy` |
+| `values` | `list[string]` | Tenancy alias or OCID values. Empty for `any-tenancy`. |
 
 **Examples (no DEFINE substitution):**
 
@@ -229,7 +262,18 @@ Admit group Admins of tenancy SrcTenancy to read buckets in tenancy
 "source": {"type": "tenancy", "values": ["SrcTenancy"]}
 ```
 
-Note: `tenancy_id` appears only when `define_subs=True` resolves the alias to an OCID.
+Any tenancy:
+```
+Admit any-user of any-tenancy to manage object-family in tenancy
+Admit any-group of any-tenancy to manage object-family in tenancy
+```
+```json
+"source": {"type": "any-tenancy", "values": []}
+```
+
+**`OF ANY-TENANCY` is only valid with the `any-user` or `any-group` wildcard subjects** - this is grammar-enforced, not just a runtime convention: `Admit group X of any-tenancy ...` (or `dynamic-group`/`service`) is a syntax error, matching what OCI itself accepts. `OF TENANCY <name>` has no such restriction and works with any subject type.
+
+Note: `tenancy_id` appears only when `define_subs=True` resolves the alias to an OCID; `any-tenancy` is unaffected by `define_subs` since there's no alias to resolve.
 
 Notes:
 - `source.type` may be `unknown` when syntax errors prevent a source from being resolved.
@@ -251,8 +295,9 @@ Admit group Admins of tenancy SrcTenancy to read buckets in tenancy
 
 | Field | Type | Description |
 |---|---|---|
-| `type` | `string` | `any-tenancy`, `tenancy`, `tenancy_id`, or `unknown` |
-| `values` | `list[string]` | Empty for `any-tenancy`, else alias or OCID |
+| `type` | `string` | `any-tenancy`, `tenancy`, `tenancy_id`, `compartment_name`, `compartment-path`, or `unknown` |
+| `values` | `list[string]` | Empty for `any-tenancy`; tenancy alias/OCID for `tenancy`/`tenancy_id`; compartment path segments for `compartment_name`/`compartment-path` |
+| `tenancy` | `string` (optional) | Owning tenancy alias. **Only present** for `compartment_name`/`compartment-path` targets - this is the only `target` shape with more than `type`/`values`. |
 
 **Examples (no DEFINE substitution):**
 
@@ -272,8 +317,25 @@ Endorse group Admins to manage all-resources in tenancy ConsumerTenancy
 "target": {"type": "tenancy", "values": ["ConsumerTenancy"]}
 ```
 
+Compartment of a tenancy (`IN COMPARTMENT <path> OF TENANCY <name>`):
+```
+Endorse group test_conditions_group to manage object-family in compartment foo of tenancy bar
+```
+```json
+"target": {"type": "compartment_name", "values": ["foo"], "tenancy": "bar"}
+```
+
+Nested compartment path of a tenancy:
+```
+Endorse group test_conditions_group to manage object-family in compartment Root:Apps of tenancy bar
+```
+```json
+"target": {"type": "compartment-path", "values": ["Root", "Apps"], "tenancy": "bar"}
+```
+
 Notes:
 - `target.type` may be `unknown` when syntax errors prevent a target from being resolved.
+- `define_subs` currently does **not** resolve `compartment_name`/`compartment-path` targets (the compartment name/path and `tenancy` alias are left as-is even with `define_subs=True`) - only plain `tenancy`/`tenancy_id` targets are substituted today.
 
 Note: `tenancy_id` appears only when `define_subs=True` resolves the alias to an OCID.
 
@@ -313,7 +375,7 @@ Clause node fields:
 |---|---|---|
 | `lhs` | `string` | Attribute path, for example `request.region` |
 | `op` | `string` | Normalized operator (see table below) |
-| `rhs` | `object` | Typed right-hand value |
+| `rhs` | `object` (optional) | Typed right-hand value. **Absent** for `exists` and `not_exists` - a presence check has no value to compare against. |
 
 Operator mapping:
 
@@ -322,9 +384,12 @@ Operator mapping:
 | `=` | `eq` |
 | `!=` | `neq` |
 | `IN (...)` | `in` |
+| `NOT IN (...)` | `not_in` |
 | `BEFORE` | `before` |
 | `AFTER` | `after` |
 | `BETWEEN ... AND ...` | `between` |
+| `<lhs>` (bare, no operator) | `exists` |
+| `NOT <lhs>` | `not_exists` |
 
 `rhs.type` values:
 
@@ -372,6 +437,40 @@ Allow group Admins to manage all-resources in tenancy where target.user.name = /
   "mode": "all",
   "items": [
     {"type": "clause", "node": {"lhs": "target.user.name", "op": "eq", "rhs": {"type": "regex", "value": "/__PSM*/", "pattern": "__PSM*"}}}
+  ]
+}
+```
+
+**NOT IN condition**:
+```
+Allow group Admins to manage all-resources in tenancy where request.operation not in ('ListBuckets')
+```
+```json
+"conditions": {
+  "type": "group",
+  "mode": "all",
+  "items": [
+    {"type": "clause", "node": {"lhs": "request.operation", "op": "not_in", "rhs": {"type": "list", "values": [
+      {"type": "literal", "value": "ListBuckets"}
+    ]}}}
+  ]
+}
+```
+
+**Presence checks (`exists` / `not_exists`)** - a bare attribute path with no operator/value checks whether it's present at all (for example, whether a tag key exists on the resource); prefixing it with `NOT` checks the opposite. Note `rhs` is absent for both:
+```
+Allow group Admins to manage all-resources in tenancy where any {
+  not target.resource.tag.Foo.Bar,
+  target.resource.tag.Foo.Bar != 'baz'
+}
+```
+```json
+"conditions": {
+  "type": "group",
+  "mode": "any",
+  "items": [
+    {"type": "clause", "node": {"lhs": "target.resource.tag.Foo.Bar", "op": "not_exists"}},
+    {"type": "clause", "node": {"lhs": "target.resource.tag.Foo.Bar", "op": "neq", "rhs": {"type": "literal", "value": "baz"}}}
   ]
 }
 ```

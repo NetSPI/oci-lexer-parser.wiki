@@ -182,7 +182,7 @@ Fixtures layout:
 
 ## CI (GitHub Actions)
 
-Tests in relation to 1800+ unit test cases run automatically on every push and pull request (including those from Dependabot) to ensure no regressive issues. 
+Tests in relation to 1900+ unit test cases run automatically on every push and pull request (including those from Dependabot) to ensure no regressive issues. 
 
 Publishing to the PyPi repo is only manually invoked from the NetSPI side restricting publish access to the appropriate audience.
 

@@ -45,7 +45,7 @@ Payload shape (non-JSONL):
 
 | Parameter | Type | Default | Description |
 |---|---|---:|---|
-| `text` | `str` \| `list[str]` \| `tuple[str, ...]` | - | Policy input. `str` may contain multiple newline-separated statements. Lists/tuples are joined with `\n` before parsing. Comments (`#`, `//`, `/* ... */`) are ignored. |
+| `text` | `str` \| `list[str]` \| `tuple[str, ...]` | - | Policy input. `str` may contain multiple newline-separated statements. Lists/tuples are joined with `\n` before parsing. **No comment syntax is supported** - `#`, `//`, and `/* ... */` are not part of OCI's policy language and are not stripped; leftover comment-like text raises/reports a syntax error rather than being silently ignored. Quoted values may freely contain `//` or `#` (e.g. URLs) since those are just ordinary characters inside a quoted string. |
 | `define_subs` | `bool` | `False` | Apply DEFINE substitutions where resolvable. |
 | `return_filter` | `str` \| `list[str]` \| `dict` \| `None` | `None` | Filter or project fields (kinds, fields, first_only). |
 | `include_spans` | `bool` | `False` | Include source span metadata per statement (adds `span` and `source_text`). |
@@ -474,7 +474,7 @@ Payload shape (non-JSONL):
 
 | Parameter | Type | Default | Description |
 |---|---|---:|---|
-| `text` | `str` \| `list[str]` \| `tuple[str, ...]` | - | Rules input. `str` may contain multiple newline-separated rules. Lists/tuples are joined with `\n` before parsing. Comments (`#`, `//`, `/* ... */`) are ignored. |
+| `text` | `str` \| `list[str]` \| `tuple[str, ...]` | - | Rules input. `str` may contain multiple newline-separated rules. Lists/tuples are joined with `\n` before parsing. **No comment syntax is supported** - `#`, `//`, and `/* ... */` are not stripped; leftover comment-like text raises/reports a syntax error rather than being silently ignored. |
 | `include_spans` | `bool` | `False` | Include source span metadata per rule (adds `span` and `source_text`). |
 | `nested_simplify` | `bool` | `False` | If `True`, collapses same-mode nesting and single-child groups. |
 | `error_mode` | `raise` \| `report` \| `ignore` | `raise` | Error handling mode. |
